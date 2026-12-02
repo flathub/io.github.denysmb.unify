@@ -9,6 +9,11 @@ permissions:
   contents: write
   pull-requests: write
 
+env:
+  UPSTREAM_REPO: DenysMb/Unify
+  MANIFEST: io.github.denysmb.unify.json
+  SOURCE_URL: https://github.com/DenysMb/Unify.git
+
 jobs:
   check-release:
     runs-on: ubuntu-latest
@@ -18,53 +23,76 @@ jobs:
 
       - name: Get latest release from GitHub API
         id: latest_release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          RESPONSE=$(curl -s https://api.github.com/repos/DenysMb/Unify/releases/latest)
-          LATEST_TAG=$(echo "$RESPONSE" | jq -r '.tag_name')
+          set -euo pipefail
 
-          # Get the commit SHA for the tag
-          LATEST_COMMIT=$(curl -s https://api.github.com/repos/DenysMb/Unify/git/refs/tags/$LATEST_TAG | jq -r '.object.sha')
+          LATEST_TAG=$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq '.tag_name // empty')
+          if [ -z "$LATEST_TAG" ]; then
+            echo "No release tag available, skipping this run."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-          echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
-          echo "latest_commit=$LATEST_COMMIT" >> $GITHUB_OUTPUT
+          TAG_JSON=$(gh api "repos/${UPSTREAM_REPO}/git/ref/tags/${LATEST_TAG}")
+          COMMIT_SHA=$(jq -r '.object.sha' <<<"$TAG_JSON")
+          OBJECT_TYPE=$(jq -r '.object.type' <<<"$TAG_JSON")
+          if [ "$OBJECT_TYPE" = "tag" ]; then
+            COMMIT_SHA=$(gh api "repos/${UPSTREAM_REPO}/git/tags/${COMMIT_SHA}" --jq '.object.sha')
+          fi
 
-          echo "Latest release: $LATEST_TAG"
-          echo "Commit: $LATEST_COMMIT"
+          echo "latest_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          echo "latest_commit=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+          echo "Latest release: $LATEST_TAG ($COMMIT_SHA)"
 
       - name: Get current version from manifest
         id: current_version
+        if: steps.latest_release.outputs.skip != 'true'
         run: |
-          CURRENT_TAG=$(jq -r '.modules[0].sources[0].tag' io.github.denysmb.unify.json)
-          CURRENT_COMMIT=$(jq -r '.modules[0].sources[0].commit' io.github.denysmb.unify.json)
+          set -euo pipefail
 
-          echo "current_tag=$CURRENT_TAG" >> $GITHUB_OUTPUT
-          echo "current_commit=$CURRENT_COMMIT" >> $GITHUB_OUTPUT
+          CURRENT_TAG=$(jq -r --arg url "$SOURCE_URL" \
+            '.modules[].sources[] | select(.url? == $url) | .tag' "$MANIFEST")
+          if [ -z "$CURRENT_TAG" ] || [ "$CURRENT_TAG" = "null" ]; then
+            echo "No manifest source points at $SOURCE_URL"
+            exit 1
+          fi
 
+          echo "current_tag=$CURRENT_TAG" >> "$GITHUB_OUTPUT"
           echo "Current release: $CURRENT_TAG"
-          echo "Current commit: $CURRENT_COMMIT"
 
       - name: Check if update needed
         id: check_update
+        if: steps.latest_release.outputs.skip != 'true'
         run: |
           if [ "${{ steps.latest_release.outputs.latest_tag }}" != "${{ steps.current_version.outputs.current_tag }}" ]; then
-            echo "needs_update=true" >> $GITHUB_OUTPUT
+            echo "needs_update=true" >> "$GITHUB_OUTPUT"
           else
-            echo "needs_update=false" >> $GITHUB_OUTPUT
+            echo "needs_update=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Update manifest
         if: steps.check_update.outputs.needs_update == 'true'
         run: |
+          set -euo pipefail
+
           NEW_TAG="${{ steps.latest_release.outputs.latest_tag }}"
           NEW_COMMIT="${{ steps.latest_release.outputs.latest_commit }}"
 
-          jq --arg tag "$NEW_TAG" --arg commit "$NEW_COMMIT" \
-            '.modules[0].sources[0].tag = $tag | .modules[0].sources[0].commit = $commit' \
-            io.github.denysmb.unify.json > io.github.denysmb.unify.json.tmp
+          jq --arg tag "$NEW_TAG" --arg commit "$NEW_COMMIT" --arg url "$SOURCE_URL" \
+            '(.modules[].sources[] | select(.url? == $url)) |= (.tag = $tag | .commit = $commit)' \
+            "$MANIFEST" > "$MANIFEST.tmp"
+          mv "$MANIFEST.tmp" "$MANIFEST"
 
-          mv io.github.denysmb.unify.json.tmp io.github.denysmb.unify.json
+          UPDATED_TAG=$(jq -r --arg url "$SOURCE_URL" \
+            '.modules[].sources[] | select(.url? == $url) | .tag' "$MANIFEST")
+          if [ "$UPDATED_TAG" != "$NEW_TAG" ]; then
+            echo "Manifest update did not apply to $SOURCE_URL"
+            exit 1
+          fi
 
-          echo "Updated manifest to version $NEW_TAG (commit: $NEW_COMMIT)"
+          echo "Updated manifest to $NEW_TAG ($NEW_COMMIT)"
 
       - name: Create Pull Request
         if: steps.check_update.outputs.needs_update == 'true'
@@ -74,7 +102,7 @@ jobs:
           commit-message: |
             chore: release ${{ steps.latest_release.outputs.latest_tag }}
 
-            Update to latest release from DenysMb/Unify
+            Update to latest release from ${{ env.UPSTREAM_REPO }}
           branch: chore/release-${{ steps.latest_release.outputs.latest_tag }}
           delete-branch: true
           title: "chore: release ${{ steps.latest_release.outputs.latest_tag }}"
@@ -85,8 +113,7 @@ jobs:
             - Previous version: ${{ steps.current_version.outputs.current_tag }}
 
             ## Changes
-            - Updated `tag` in io.github.denysmb.unify.json
-            - Updated `commit` hash to match new release
+            - Updated `tag` and `commit` in `${{ env.MANIFEST }}`
 
             This PR was automatically generated by the release monitor workflow.
           labels: |
