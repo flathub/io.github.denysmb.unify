@@ -46,7 +46,7 @@
         {
           "type": "file",
           "url": "https://files.pythonhosted.org/packages/37/6f/3b5ce4c3b2192d250f04908f2bfd91ef34552ec8f7716a5d4abdb8d67bb2/cffi-2.1.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-          "sha256": "f16f709686a78c727bbbf059f92b0bf41c6fc60deec706d2dc19f529175a6125"
+          "sha256": "f16c709686a78c727bbbf059f92b0bf41c6fc60deec706d2dc19f529175a6125"
         },
         {
           "type": "file",
