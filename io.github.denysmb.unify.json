@@ -19,7 +19,9 @@
     "--env=QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess",
     "--env=QTWEBENGINE_CHROMIUM_FLAGS=--autoplay-policy=no-user-gesture-required --enable-features=WebRTCPipeWireCapturer --enable-widevine-cdm"
   ],
-  "cleanup": ["/app/cleanup-BaseApp.sh"],
+  "cleanup": [
+    "/app/cleanup-BaseApp.sh"
+  ],
   "modules": [
     {
       "name": "python3-curl_cffi",
@@ -63,14 +65,16 @@
     {
       "name": "unify",
       "buildsystem": "cmake-ninja",
-      "config-opts": ["-DCMAKE_BUILD_TYPE=Release"],
+      "config-opts": [
+        "-DCMAKE_BUILD_TYPE=Release"
+      ],
       "builddir": true,
       "sources": [
         {
           "type": "git",
           "url": "https://github.com/DenysMb/Unify.git",
-          "tag": "0.9.0",
-          "commit": "1880b5f907962e6c616c84805e4c25a4906585c9"
+          "tag": "0.9.2",
+          "commit": "4a4f897747c1b344284671c2f0269b96d420405d"
         }
       ]
     }
